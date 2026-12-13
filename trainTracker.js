@@ -1150,6 +1150,26 @@
   // Modal Lifecycle & Polling Controller
   // ===========================================================================
 
+  // Updates the top-center reference clock in the train tracker header
+  function updateTrackerClock() {
+    const clockElem = document.getElementById("tracker-current-time");
+    if (!clockElem) return;
+
+    const now = new Date();
+    const use24Hour = window.WebClockSettings && window.WebClockSettings.get().clockFormat === "24h";
+    const rawHours = use24Hour ? now.getHours() : (now.getHours() % 12 || 12);
+    const hours = String(rawHours).padStart(2, "0");
+    const minutes = String(now.getMinutes()).padStart(2, "0");
+    const seconds = String(now.getSeconds()).padStart(2, "0");
+
+    if (use24Hour) {
+      clockElem.textContent = `${hours}:${minutes}:${seconds}`;
+    } else {
+      const ampm = now.getHours() >= 12 ? "PM" : "AM";
+      clockElem.innerHTML = `${hours}:${minutes}:${seconds}<span class="tracker-clock-ampm">${ampm}</span>`;
+    }
+  }
+
   function openTrackerModal() {
     const overlay = document.getElementById("train-tracker-modal-overlay");
     if (!overlay) return;
@@ -1157,6 +1177,9 @@
     isModalOpen = true;
     overlay.classList.add("modal-open");
     overlay.setAttribute("aria-hidden", "false");
+
+    // Immediately populate current reference time
+    updateTrackerClock();
 
     // Reset countdown counter
     secondsUntilRefresh = 10;
@@ -1173,12 +1196,13 @@
       fetchLiveTrackerData();
     }, POLL_INTERVAL_MS);
 
-    // 1-second interval for countdown counter display
+    // 1-second interval for countdown counter & reference clock display
     if (counterIntervalId) clearInterval(counterIntervalId);
     counterIntervalId = setInterval(function () {
       secondsUntilRefresh = Math.max(0, secondsUntilRefresh - 1);
       const c = document.getElementById("tracker-refresh-counter");
       if (c) c.textContent = `${secondsUntilRefresh}s`;
+      updateTrackerClock();
     }, 1000);
 
     // Start smooth 60 FPS animation loop
@@ -1311,6 +1335,13 @@
         if (isModalOpen) {
           closeTrackerModal();
         }
+      }
+    });
+
+    // Update reference clock if user changes 12h/24h setting
+    window.addEventListener("webclock:settings-changed", function () {
+      if (isModalOpen) {
+        updateTrackerClock();
       }
     });
 

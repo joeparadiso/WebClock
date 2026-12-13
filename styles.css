@@ -3654,9 +3654,10 @@ body {
 }
 
 .train-tracker-header {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  gap: 16px;
   margin-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.15);
   padding-bottom: 10px;
@@ -3668,6 +3669,7 @@ body {
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
+  justify-self: start;
 }
 
 .train-tracker-header-title h2 {
@@ -3675,6 +3677,32 @@ body {
   font-size: 1.55rem;
   color: var(--tracker-text, var(--text-color));
   margin: 0;
+}
+
+.train-tracker-header-clock {
+  justify-self: center;
+  font-family: "Chivo Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--tracker-text, var(--text-color));
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  padding: 6px 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 12px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.tracker-clock-ampm {
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.85;
+  margin-left: 5px;
+  letter-spacing: 0.06em;
 }
 
 .train-tracker-header .modal-close-btn {
@@ -3690,6 +3718,7 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  justify-self: end;
 }
 
 .tracker-help-btn {
@@ -4692,6 +4721,20 @@ body {
 }
 
 /* Responsive adjustments for smaller screens */
+@media (max-width: 1100px) {
+  .train-tracker-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px 14px;
+  }
+
+  .train-tracker-header-clock {
+    font-size: 1.1rem;
+    padding: 5px 12px;
+  }
+}
+
 @media (max-width: 900px) {
   .train-tracker-modal-card {
     padding: 16px;

@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Baumans&family=Chivo+Mono:wght@100..900&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-    <link rel="stylesheet" href="styles.css?v=3.12" />
+    <link rel="stylesheet" href="styles.css?v=3.13" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
     <script type="text/javascript" src="settings.js?v=1.0" defer></script>
     <script type="text/javascript" src="themes.js?v=3.4" defer></script>
@@ -29,7 +29,7 @@
     <script type="text/javascript" src="clock.js?v=3.7" defer></script>
     <script type="text/javascript" src="sunTimes.js?v=3.4" defer></script>
     <script type="text/javascript" src="nextTrain.js?v=3.4" defer></script>
-    <script type="text/javascript" src="trainTracker.js?v=1.0" defer></script>
+    <script type="text/javascript" src="trainTracker.js?v=1.1" defer></script>
     <script type="text/javascript" src="snapLayout.js?v=1.1" defer></script>
     <script type="text/javascript" src="todo.js?v=3.5" defer></script>
     <script type="text/javascript" src="stopwatch.js?v=1.2" defer></script>
@@ -558,6 +558,7 @@
               <span class="live-countdown" id="tracker-refresh-counter" title="Seconds until next GPS update">10s</span>
             </div>
           </div>
+          <div class="train-tracker-header-clock" id="tracker-current-time" title="Current local time" aria-label="Current local time" aria-live="off">--:--:--</div>
           <div class="train-tracker-header-actions">
             <button type="button" class="tracker-help-btn" id="train-tracker-help-btn" aria-label="Open Tracker Guide" title="How to use this tracker">?</button>
             <button type="button" class="modal-close-btn" id="close-train-tracker-modal" aria-label="Close modal">✕</button>
