@@ -24,7 +24,7 @@
   const DEFAULT_LEFT = 24;
   const DEFAULT_WIDTH = 450;
   const MIN_WIDTH = 260;
-  const MAX_WIDTH = 800;
+  const MAX_WIDTH = 850;
   const MIN_LIST_HEIGHT = 80;
   const MAX_LIST_HEIGHT = 650;
 
@@ -183,9 +183,16 @@
     todoContainer.style.top = `${clamped.top}px`;
   }
 
+  function getMaxWidth() {
+    const clockEl = document.querySelector(".clock");
+    const clockWidth = clockEl ? Math.round(clockEl.getBoundingClientRect().width) : 0;
+    const baseMax = clockWidth > 0 ? clockWidth : MAX_WIDTH;
+    return Math.max(MIN_WIDTH, Math.min(baseMax, window.innerWidth - 20));
+  }
+
   function applySize() {
     if (!todoContainer) return;
-    const width = Math.max(MIN_WIDTH, Math.min(customSize.width, Math.min(MAX_WIDTH, window.innerWidth - 20)));
+    const width = Math.max(MIN_WIDTH, Math.min(customSize.width, getMaxWidth()));
     todoContainer.style.width = `${width}px`;
 
     if (todoList && customSize.listHeight) {
@@ -340,7 +347,7 @@
         const deltaX = moveEvent.clientX - resizeStart.x;
         const deltaY = moveEvent.clientY - resizeStart.y;
 
-        const newWidth = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, resizeStart.width + deltaX));
+        const newWidth = Math.max(MIN_WIDTH, Math.min(getMaxWidth(), resizeStart.width + deltaX));
         const newListHeight = Math.max(MIN_LIST_HEIGHT, Math.min(MAX_LIST_HEIGHT, resizeStart.listHeight + deltaY));
 
         customSize.width = newWidth;

@@ -100,10 +100,12 @@
   function getCardDescriptor(el) {
     if (!el) return null;
     const rect = el.getBoundingClientRect();
+    const computedPos = window.getComputedStyle(el).position;
+    const isFixed = el.style.position === "fixed" || computedPos === "fixed";
     const styleLeft = parseFloat(el.style.left);
     const styleTop = parseFloat(el.style.top);
-    const left = !isNaN(styleLeft) && el.style.position === "fixed" ? styleLeft : rect.left;
-    const top = !isNaN(styleTop) && el.style.position === "fixed" ? styleTop : rect.top;
+    const left = !isNaN(styleLeft) && isFixed ? styleLeft : rect.left;
+    const top = !isNaN(styleTop) && isFixed ? styleTop : rect.top;
     const width = rect.width || el.offsetWidth || 450;
     const height = rect.height || el.offsetHeight || 140;
 
@@ -226,8 +228,6 @@
    * Rectangle Overlap & Buffer Math
    ********************************************************************************/
   function getBufferedOverlap(a, b, gap = BUFFER_GAP) {
-    const overlapX = Math.min(a.left + a.width + gap, b.left + b.width) - Math.max(a.left, b.left);
-    const overlapY = Math.min(a.top + a.height + gap, b.top + b.height) - Math.max(a.top, b.top);
     // Exact symmetric check: expand b by gap on all sides
     const bExpLeft = b.left - gap;
     const bExpRight = b.left + b.width + gap;
@@ -255,6 +255,16 @@
       minY,
       penetration: Math.min(minX, minY)
     };
+  }
+
+  function hasAnyBufferedOverlap(box, obstacles, gap = BUFFER_GAP - 1) {
+    if (!Array.isArray(obstacles)) return false;
+    for (let i = 0; i < obstacles.length; i++) {
+      if (obstacles[i] && getBufferedOverlap(box, obstacles[i], gap)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function buildBufferHighlightBetween(a, b) {
@@ -452,60 +462,99 @@
   }
 
   /********************************************************************************
-   * Main Clock Immovable Hard Buffer Clamp
-   * Ensures nothing can push, overlap, or swap the Main Clock card (.clock).
-   * Dragged widgets smoothly scoot along the Main Clock's 20px buffer perimeter.
+   * Obstacle Hard Buffer Clamp
+   * Smoothly slides a card to the nearest valid position outside an obstacle's
+   * 20px buffer perimeter without diagonal flinging or pushing off-screen.
    ********************************************************************************/
-  function clampOutsideAnchorBuffer(proposed, anchorCard, gap = BUFFER_GAP) {
-    const overlap = getBufferedOverlap(proposed, anchorCard, gap);
-    if (!overlap) return proposed;
+  function clampOutsideObstacle(proposed, obstacle, gap = BUFFER_GAP, extraObstacles = []) {
+    const { left, top, width, height } = proposed;
+    const baseClamped = clampToViewport(left, top, width, height);
+    const baseBox = { left: baseClamped.left, top: baseClamped.top, width, height };
 
-    let { left, top, width, height } = proposed;
-    const minPen = Math.min(overlap.penLeft, overlap.penRight, overlap.penTop, overlap.penBottom);
-
-    if (minPen === overlap.penLeft) {
-      left = anchorCard.left - width - gap;
-    } else if (minPen === overlap.penRight) {
-      left = anchorCard.right + gap;
-    } else if (minPen === overlap.penTop) {
-      top = anchorCard.top - height - gap;
-    } else {
-      top = anchorCard.bottom + gap;
+    if (!obstacle || !getBufferedOverlap(baseBox, obstacle, gap)) {
+      return baseClamped;
     }
 
-    const clamped = clampToViewport(left, top, width, height);
-    // Verify clamping to viewport didn't push it back into the anchor on a narrow screen
-    const recheck = getBufferedOverlap(
-      { left: clamped.left, top: clamped.top, width, height },
-      anchorCard,
-      gap
-    );
-    if (recheck) {
-      // Secondary axis escape (e.g., if left/right of clock is narrower than card, slide above/below clock)
-      if (minPen === overlap.penLeft || minPen === overlap.penRight) {
-        if (overlap.penTop < overlap.penBottom && anchorCard.top - height - gap >= MIN_TOP) {
-          top = anchorCard.top - height - gap;
-        } else {
-          top = anchorCard.bottom + gap;
+    const leftX = obstacle.left - width - gap;
+    const rightX = obstacle.right + gap;
+    const aboveY = obstacle.top - height - gap;
+    const belowY = obstacle.bottom + gap;
+
+    // 1. Evaluate all 4 single-axis escapes (always keeping the perpendicular axis at proposed)
+    const singleAxisCandidates = [
+      clampToViewport(leftX, baseClamped.top, width, height),
+      clampToViewport(rightX, baseClamped.top, width, height),
+      clampToViewport(baseClamped.left, aboveY, width, height),
+      clampToViewport(baseClamped.left, belowY, width, height)
+    ];
+
+    function pickBestValid(candidates) {
+      let bestClean = null;
+      let bestCleanDist = Infinity;
+      let bestClearPrimary = null;
+      let bestClearPrimaryDist = Infinity;
+
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i];
+        const box = { left: c.left, top: c.top, width, height };
+        if (getBufferedOverlap(box, obstacle, gap - 1)) continue;
+
+        const dist = Math.hypot(c.left - baseClamped.left, c.top - baseClamped.top);
+        const hitsExtra = extraObstacles.length > 0 && hasAnyBufferedOverlap(box, extraObstacles, gap - 1);
+
+        if (!hitsExtra && dist < bestCleanDist) {
+          bestCleanDist = dist;
+          bestClean = c;
         }
-      } else {
-        if (overlap.penLeft < overlap.penRight && anchorCard.left - width - gap >= VIEWPORT_MARGIN) {
-          left = anchorCard.left - width - gap;
-        } else {
-          left = anchorCard.right + gap;
+        if (dist < bestClearPrimaryDist) {
+          bestClearPrimaryDist = dist;
+          bestClearPrimary = c;
         }
       }
-      return clampToViewport(left, top, width, height);
+
+      return bestClean || bestClearPrimary;
     }
 
-    return clamped;
+    const singleAxisBest = pickBestValid(singleAxisCandidates);
+    if (singleAxisBest) {
+      return singleAxisBest;
+    }
+
+    // 2. Fallback: evaluate the 4 corner escapes around the obstacle (e.g., obstacle near a corner)
+    const cornerCandidates = [
+      clampToViewport(leftX, aboveY, width, height),
+      clampToViewport(rightX, aboveY, width, height),
+      clampToViewport(leftX, belowY, width, height),
+      clampToViewport(rightX, belowY, width, height)
+    ];
+
+    const cornerBest = pickBestValid(cornerCandidates);
+    if (cornerBest) {
+      return cornerBest;
+    }
+
+    // 3. Last resort (viewport too small to separate): pick candidate with smallest overlap penetration
+    const allCandidates = singleAxisCandidates.concat(cornerCandidates);
+    let leastOverlapCandidate = baseClamped;
+    let leastOverlapScore = Infinity;
+    for (let i = 0; i < allCandidates.length; i++) {
+      const c = allCandidates[i];
+      const ov = getBufferedOverlap({ left: c.left, top: c.top, width, height }, obstacle, gap);
+      const score = ov ? ov.penetration : 0;
+      if (score < leastOverlapScore) {
+        leastOverlapScore = score;
+        leastOverlapCandidate = c;
+      }
+    }
+
+    return leastOverlapCandidate;
   }
 
   /********************************************************************************
    * Helper: Can a movable card fit at (targetLeft, targetTop) without hitting
-   * the Main Clock or going out of viewport bounds?
+   * viewport bounds, the Main Clock, or any specified obstacle cards?
    ********************************************************************************/
-  function isValidWidgetPlacement(targetLeft, targetTop, width, height, anchorClock) {
+  function isValidWidgetPlacement(targetLeft, targetTop, width, height, anchorClock, otherObstacles = null) {
     if (
       targetLeft < VIEWPORT_MARGIN - 2 ||
       targetLeft + width > window.innerWidth - VIEWPORT_MARGIN + 2 ||
@@ -514,15 +563,97 @@
     ) {
       return false;
     }
-    if (anchorClock) {
-      const ov = getBufferedOverlap(
-        { left: targetLeft, top: targetTop, width, height },
-        anchorClock,
-        BUFFER_GAP - 1
-      );
-      if (ov) return false;
+    const box = { left: targetLeft, top: targetTop, width, height };
+    if (anchorClock && getBufferedOverlap(box, anchorClock, BUFFER_GAP - 1)) {
+      return false;
+    }
+    if (otherObstacles && hasAnyBufferedOverlap(box, otherObstacles, BUFFER_GAP - 1)) {
+      return false;
     }
     return true;
+  }
+
+  /********************************************************************************
+   * Atomic Push-Chain Solver
+   * Simulates pushing a neighbor card (and cascading into any cards it bumps).
+   * Only commits if every affected card lands in a valid, non-overlapping spot.
+   ********************************************************************************/
+  function tryAtomicPushChain(initialCard, targetLeft, targetTop, draggedBox, allMovables, anchorClock) {
+    const plannedPositions = new Map();
+    const queue = [{ card: initialCard, left: targetLeft, top: targetTop }];
+
+    while (queue.length > 0) {
+      const { card, left, top } = queue.shift();
+      const roundedLeft = Math.round(left);
+      const roundedTop = Math.round(top);
+
+      // Must fit inside viewport and not overlap Main Clock
+      if (!isValidWidgetPlacement(roundedLeft, roundedTop, card.width, card.height, anchorClock)) {
+        return null;
+      }
+
+      const nextBox = {
+        left: roundedLeft,
+        top: roundedTop,
+        width: card.width,
+        height: card.height,
+        right: roundedLeft + card.width,
+        bottom: roundedTop + card.height,
+        centerX: roundedLeft + card.width / 2,
+        centerY: roundedTop + card.height / 2
+      };
+
+      // Must not overlap the dragged card itself
+      if (draggedBox && getBufferedOverlap(nextBox, draggedBox, BUFFER_GAP - 1)) {
+        return null;
+      }
+
+      // Must not overlap any already-planned card in this push chain
+      for (const [plannedEl, plannedPos] of plannedPositions.entries()) {
+        if (plannedEl === card.el) continue;
+        if (getBufferedOverlap(nextBox, plannedPos.box, BUFFER_GAP - 1)) {
+          return null;
+        }
+      }
+
+      plannedPositions.set(card.el, { card, left: roundedLeft, top: roundedTop, box: nextBox });
+
+      // Check if this moved card bumps any unvisited movable card
+      for (let i = 0; i < allMovables.length; i++) {
+        const other = allMovables[i];
+        if (plannedPositions.has(other.el)) continue;
+
+        const ov = getBufferedOverlap(nextBox, other, BUFFER_GAP);
+        if (!ov) continue;
+
+        let pushLeft = other.left;
+        let pushTop = other.top;
+        if (ov.minY <= ov.minX) {
+          if (nextBox.centerY <= other.centerY) {
+            pushTop = nextBox.bottom + BUFFER_GAP;
+          } else {
+            pushTop = nextBox.top - other.height - BUFFER_GAP;
+          }
+        } else {
+          if (nextBox.centerX <= other.centerX) {
+            pushLeft = nextBox.right + BUFFER_GAP;
+          } else {
+            pushLeft = nextBox.left - other.width - BUFFER_GAP;
+          }
+        }
+
+        queue.push({ card: other, left: pushLeft, top: pushTop });
+      }
+    }
+
+    return plannedPositions;
+  }
+
+  function commitPlannedPositions(plannedPositions, animate = true) {
+    if (!plannedPositions) return;
+    plannedPositions.forEach(({ card, left, top }) => {
+      persistCardPosition(card, left, top, animate);
+    });
   }
 
   /********************************************************************************
@@ -551,50 +682,82 @@
     const snapped = computeMagneticSnap(rawClamped.left, rawClamped.top, width, height, otherCards);
     let candidate = clampToViewport(snapped.left, snapped.top, width, height);
 
+    // Prevent magnetic snap from pulling a widget into the Main Clock's buffer
+    // when the raw cursor position is outside the Main Clock's buffer
+    if (anchorClock && !getBufferedOverlap({ left: rawClamped.left, top: rawClamped.top, width, height }, anchorClock, BUFFER_GAP)) {
+      if (getBufferedOverlap({ left: candidate.left, top: candidate.top, width, height }, anchorClock, BUFFER_GAP)) {
+        // Try keeping only X snap or only Y snap; otherwise stay at rawClamped
+        const tryOnlyX = clampToViewport(snapped.left, rawClamped.top, width, height);
+        const tryOnlyY = clampToViewport(rawClamped.left, snapped.top, width, height);
+        if (!getBufferedOverlap({ left: tryOnlyX.left, top: tryOnlyX.top, width, height }, anchorClock, BUFFER_GAP)) {
+          candidate = tryOnlyX;
+        } else if (!getBufferedOverlap({ left: tryOnlyY.left, top: tryOnlyY.top, width, height }, anchorClock, BUFFER_GAP)) {
+          candidate = tryOnlyY;
+        } else {
+          candidate = rawClamped;
+        }
+      }
+    }
+
+    // Helper: only show snap guides that still match the final resolved position
+    function filterValidGuides(guides, finalCandidate) {
+      if (!Array.isArray(guides)) return [];
+      return guides.filter(g => {
+        if (g.type === "vertical") return Math.abs(finalCandidate.left - snapped.left) <= 1.5;
+        if (g.type === "horizontal") return Math.abs(finalCandidate.top - snapped.top) <= 1.5;
+        return false;
+      });
+    }
+
     // If dragging the Main Clock itself:
     if (isClock) {
-      const clockBox = { left: candidate.left, top: candidate.top, width, height };
+      const clockBox = {
+        left: candidate.left,
+        top: candidate.top,
+        width,
+        height,
+        right: candidate.left + width,
+        bottom: candidate.top + height,
+        centerX: candidate.left + width / 2,
+        centerY: candidate.top + height / 2
+      };
       const bufferHighlights = [];
 
-      // Main Clock pushes movable widgets out of its 20px buffer zone
+      // Main Clock pushes movable widgets out of its 20px buffer zone safely
       movableOthers.forEach(widget => {
         const ov = getBufferedOverlap(clockBox, widget, BUFFER_GAP);
         if (ov) {
-          let newWLeft = widget.left;
-          let newWTop = widget.top;
-          const minPen = Math.min(ov.penLeft, ov.penRight, ov.penTop, ov.penBottom);
-
-          if (minPen === ov.penLeft) {
-            newWLeft = clockBox.left + clockBox.width + BUFFER_GAP;
-          } else if (minPen === ov.penRight) {
-            newWLeft = clockBox.left - widget.width - BUFFER_GAP;
-          } else if (minPen === ov.penTop) {
-            newWTop = clockBox.top + clockBox.height + BUFFER_GAP;
+          const siblingWidgets = movableOthers.filter(w => w.el !== widget.el);
+          const escaped = clampOutsideObstacle(widget, clockBox, BUFFER_GAP, siblingWidgets);
+          const plan = tryAtomicPushChain(widget, escaped.left, escaped.top, clockBox, movableOthers, null);
+          if (plan) {
+            commitPlannedPositions(plan, false);
           } else {
-            newWTop = clockBox.top - widget.height - BUFFER_GAP;
+            persistCardPosition(widget, escaped.left, escaped.top, false);
           }
-
-          persistCardPosition(widget, newWLeft, newWTop, false);
         }
         const hl = buildBufferHighlightBetween(clockBox, widget);
         if (hl) bufferHighlights.push(hl);
       });
 
-      renderSnapGuides(snapped.guides, bufferHighlights);
+      renderSnapGuides(filterValidGuides(snapped.guides, candidate), bufferHighlights);
       return candidate;
     }
 
     // Step 3: Enforce Immovable Main Clock 20px Buffer Barrier
     if (anchorClock) {
-      candidate = clampOutsideAnchorBuffer(
+      candidate = clampOutsideObstacle(
         { left: candidate.left, top: candidate.top, width, height },
         anchorClock,
-        BUFFER_GAP
+        BUFFER_GAP,
+        movableOthers
       );
     }
 
     // Step 4: Resolve collisions against other movable widgets (Hard Buffer vs. Push/Swap)
     const now = Date.now();
+    let hadNeighborOverlap = false;
+
     for (let i = 0; i < movableOthers.length; i++) {
       const neighbor = movableOthers[i];
       const proposedBox = { left: candidate.left, top: candidate.top, width, height };
@@ -603,6 +766,8 @@
       const bufferedOv = getBufferedOverlap(proposedBox, neighbor, BUFFER_GAP);
       if (!bufferedOv) continue;
 
+      hadNeighborOverlap = true;
+      const otherObstacles = otherCards.filter(c => c.el !== neighbor.el);
       const rawOv = getBufferedOverlap(rawBox, neighbor, BUFFER_GAP);
       const rawPenetration = rawOv ? rawOv.penetration : bufferedOv.penetration;
 
@@ -612,82 +777,97 @@
       const inSameColumn = horizOverlap > minCardWidth * 0.45;
 
       // If we recently swapped with this neighbor, keep the neighbor as a firm 20px barrier
-      // until the user's cursor either enters the new slot or reverses direction by >= 24px
+      // until the user's cursor either clears the neighbor or reverses direction by >= 24px
       if (dragContext.swapLock && dragContext.swapLock.neighborId === neighbor.id) {
         const lock = dragContext.swapLock;
-        if (lock.direction === "down") {
-          if (rawClamped.top >= neighbor.bottom + BUFFER_GAP - 4) {
-            dragContext.swapLock = null;
-          } else if (rawClamped.top > lock.triggerRawTop - 24) {
-            candidate = { left: candidate.left, top: Math.max(candidate.top, neighbor.bottom + BUFFER_GAP) };
-            continue;
-          } else {
-            dragContext.swapLock = null;
-          }
-        } else if (lock.direction === "up") {
-          if (rawClamped.top + height <= neighbor.top - BUFFER_GAP + 4) {
-            dragContext.swapLock = null;
-          } else if (rawClamped.top < lock.triggerRawTop + 24) {
-            candidate = { left: candidate.left, top: Math.min(candidate.top, neighbor.top - height - BUFFER_GAP) };
-            continue;
-          } else {
-            dragContext.swapLock = null;
-          }
+        const cleared = lock.direction === "down"
+          ? rawClamped.top >= neighbor.bottom + BUFFER_GAP - 4
+          : rawClamped.top + height <= neighbor.top - BUFFER_GAP + 4;
+        const reversed = lock.direction === "down"
+          ? rawClamped.top <= lock.triggerRawTop - 24
+          : rawClamped.top >= lock.triggerRawTop + 24;
+
+        if (cleared || reversed) {
+          dragContext.swapLock = null;
+        } else {
+          const stopped = clampOutsideObstacle(proposedBox, neighbor, BUFFER_GAP, anchorClock ? [anchorClock] : []);
+          candidate = { left: stopped.left, top: stopped.top };
+          continue;
         }
       }
 
       // Zone 1: Hard Buffer Stop (light/normal contact < PUSH_PENETRATION_THRESHOLD)
       if (rawPenetration < PUSH_PENETRATION_THRESHOLD) {
-        const clampedToNeighbor = clampOutsideAnchorBuffer(proposedBox, neighbor, BUFFER_GAP);
-        if (!anchorClock || !getBufferedOverlap({ ...clampedToNeighbor, width, height }, anchorClock, BUFFER_GAP - 1)) {
-          candidate = { left: clampedToNeighbor.left, top: clampedToNeighbor.top };
-        }
+        const clampedToNeighbor = clampOutsideObstacle(
+          proposedBox,
+          neighbor,
+          BUFFER_GAP,
+          anchorClock ? [anchorClock] : []
+        );
+        candidate = { left: clampedToNeighbor.left, top: clampedToNeighbor.top };
         continue;
       }
 
       // Zone 2: Intentional Push / Swap (deep penetration >= PUSH_PENETRATION_THRESHOLD)
       let handledBySwapOrPush = false;
 
-      // 2A: Vertical Stack Swap when in the same column
-      if (inSameColumn && now - lastSwapTime > SWAP_COOLDOWN_MS) {
+      // 2A: Vertical Stack Swap — ONLY when dragging from an adjacent slot in the SAME column
+      if (inSameColumn && now - lastSwapTime > SWAP_COOLDOWN_MS && dragContext.slotOrigin) {
+        const originLeft = dragContext.slotOrigin.left;
         const originTop = dragContext.slotOrigin.top;
-        const movingDown = rawClamped.top > originTop;
-        let swapNeighborTop = originTop;
-        let newOriginTop = neighbor.top;
+        const originHorizOverlap = Math.min(originLeft + width, neighbor.right) - Math.max(originLeft, neighbor.left);
+        const originInSameColumn = originHorizOverlap > minCardWidth * 0.45;
+        const originGapAbove = neighbor.top - (originTop + height);
+        const originGapBelow = originTop - neighbor.bottom;
+        const originAdjacent =
+          (originGapAbove >= -12 && originGapAbove <= BUFFER_GAP * 3 + 20) ||
+          (originGapBelow >= -12 && originGapBelow <= BUFFER_GAP * 3 + 20);
 
-        if (movingDown && neighbor.top > originTop - 10) {
-          swapNeighborTop = originTop;
-          newOriginTop = originTop + neighbor.height + BUFFER_GAP;
-        } else if (!movingDown && neighbor.top < originTop + 10) {
-          swapNeighborTop = originTop + height - neighbor.height;
-          newOriginTop = neighbor.top;
-        }
+        const movingDown = rawClamped.top > originTop && neighbor.top > originTop - 10;
+        const movingUp = rawClamped.top < originTop && neighbor.top < originTop + 10;
 
-        const swapNeighborLeft = neighbor.left;
-        if (isValidWidgetPlacement(swapNeighborLeft, swapNeighborTop, neighbor.width, neighbor.height, anchorClock)) {
-          persistCardPosition(neighbor, swapNeighborLeft, swapNeighborTop, true);
-          dragContext.slotOrigin = { left: neighbor.left, top: newOriginTop };
-          dragContext.swapLock = {
-            neighborId: neighbor.id,
-            direction: movingDown ? "down" : "up",
-            triggerRawTop: rawClamped.top
-          };
-          lastSwapTime = now;
+        if (originInSameColumn && originAdjacent && (movingDown || movingUp)) {
+          let swapNeighborTop;
+          let newOriginTop;
 
-          // Snap dragged card cleanly to the newly vacated slot
-          const snappedAfterSwap = clampOutsideAnchorBuffer(
-            { left: candidate.left, top: newOriginTop, width, height },
-            neighbor,
-            BUFFER_GAP
-          );
-          if (isValidWidgetPlacement(snappedAfterSwap.left, snappedAfterSwap.top, width, height, anchorClock)) {
-            candidate = { left: snappedAfterSwap.left, top: snappedAfterSwap.top };
+          if (movingDown) {
+            swapNeighborTop = originTop;
+            newOriginTop = originTop + neighbor.height + BUFFER_GAP;
+          } else {
+            swapNeighborTop = originTop + height - neighbor.height;
+            newOriginTop = neighbor.top;
           }
-          handledBySwapOrPush = true;
+
+          const swapNeighborLeft = neighbor.left;
+          const remainingMovables = movableOthers.filter(c => c.el !== neighbor.el);
+
+          if (
+            isValidWidgetPlacement(swapNeighborLeft, swapNeighborTop, neighbor.width, neighbor.height, anchorClock, remainingMovables) &&
+            isValidWidgetPlacement(candidate.left, newOriginTop, width, height, anchorClock)
+          ) {
+            persistCardPosition(neighbor, swapNeighborLeft, swapNeighborTop, true);
+            dragContext.slotOrigin = { left: neighbor.left, top: newOriginTop };
+            dragContext.swapLock = {
+              neighborId: neighbor.id,
+              direction: movingDown ? "down" : "up",
+              triggerRawTop: rawClamped.top
+            };
+            lastSwapTime = now;
+
+            // Clamp dragged card cleanly outside the swapped neighbor near the cursor
+            const afterSwap = clampOutsideObstacle(
+              { left: candidate.left, top: candidate.top, width, height },
+              neighbor,
+              BUFFER_GAP,
+              anchorClock ? [anchorClock] : []
+            );
+            candidate = { left: afterSwap.left, top: afterSwap.top };
+            handledBySwapOrPush = true;
+          }
         }
       }
 
-      // 2B: Directional Push if not swapped
+      // 2B: Atomic Directional Push if not swapped
       if (!handledBySwapOrPush) {
         const minPen = Math.min(bufferedOv.penLeft, bufferedOv.penRight, bufferedOv.penTop, bufferedOv.penBottom);
         let pushLeft = neighbor.left;
@@ -707,13 +887,14 @@
           pushLeft = proposedBox.left - neighbor.width - BUFFER_GAP;
         }
 
-        if (isValidWidgetPlacement(pushLeft, pushTop, neighbor.width, neighbor.height, anchorClock)) {
-          persistCardPosition(neighbor, pushLeft, pushTop, true);
+        const pushPlan = tryAtomicPushChain(neighbor, pushLeft, pushTop, proposedBox, movableOthers, anchorClock);
+        if (pushPlan) {
+          commitPlannedPositions(pushPlan, true);
           dragContext.slotOrigin = { left: candidate.left, top: candidate.top };
-          cascadePushFrom(neighbor, [draggedEl, neighbor.el], anchorClock);
           handledBySwapOrPush = true;
         } else {
-          // If neighbor is blocked by viewport or Main Clock, try swapping neighbor to the trailing side of dragged card
+          // If neighbor is blocked by viewport, Main Clock, or stacked widgets,
+          // try swapping neighbor to the trailing side of the dragged card (only if collision-free)
           let oppositeLeft = neighbor.left;
           let oppositeTop = neighbor.top;
           if (minPen === bufferedOv.penTop) {
@@ -728,7 +909,7 @@
 
           if (
             now - lastSwapTime > SWAP_COOLDOWN_MS &&
-            isValidWidgetPlacement(oppositeLeft, oppositeTop, neighbor.width, neighbor.height, anchorClock)
+            isValidWidgetPlacement(oppositeLeft, oppositeTop, neighbor.width, neighbor.height, anchorClock, otherObstacles)
           ) {
             persistCardPosition(neighbor, oppositeLeft, oppositeTop, true);
             dragContext.slotOrigin = { left: candidate.left, top: candidate.top };
@@ -736,20 +917,64 @@
             handledBySwapOrPush = true;
           } else {
             // Hard-stop against neighbor so cards never overlap
-            const stopped = clampOutsideAnchorBuffer(proposedBox, neighbor, BUFFER_GAP);
+            const stopped = clampOutsideObstacle(
+              proposedBox,
+              neighbor,
+              BUFFER_GAP,
+              anchorClock ? [anchorClock] : []
+            );
             candidate = { left: stopped.left, top: stopped.top };
           }
         }
       }
     }
 
-    // Final safety check against Main Clock buffer
-    if (anchorClock) {
-      candidate = clampOutsideAnchorBuffer(
-        { left: candidate.left, top: candidate.top, width, height },
-        anchorClock,
-        BUFFER_GAP
-      );
+    // Step 5: Multi-obstacle convergence pass to guarantee zero overlaps with Main Clock & neighbors
+    for (let pass = 0; pass < 4; pass++) {
+      let movedInPass = false;
+
+      if (anchorClock) {
+        const box = { left: candidate.left, top: candidate.top, width, height };
+        if (getBufferedOverlap(box, anchorClock, BUFFER_GAP - 1)) {
+          candidate = clampOutsideObstacle(box, anchorClock, BUFFER_GAP, movableOthers);
+          movedInPass = true;
+        }
+      }
+
+      for (let i = 0; i < movableOthers.length; i++) {
+        const neighbor = movableOthers[i];
+        const box = { left: candidate.left, top: candidate.top, width, height };
+        if (getBufferedOverlap(box, neighbor, BUFFER_GAP - 1)) {
+          const extras = anchorClock ? [anchorClock] : [];
+          candidate = clampOutsideObstacle(box, neighbor, BUFFER_GAP, extras);
+          movedInPass = true;
+        }
+      }
+
+      if (!movedInPass) break;
+    }
+
+    // If dragged into an impossibly tight pocket where convergence still overlaps an obstacle,
+    // hold at the last known clean drag position rather than jumping erratically or overlapping
+    const postBox = { left: candidate.left, top: candidate.top, width, height };
+    const stillOverlapping =
+      (anchorClock && getBufferedOverlap(postBox, anchorClock, BUFFER_GAP - 1)) ||
+      hasAnyBufferedOverlap(postBox, movableOthers, BUFFER_GAP - 1);
+
+    if (stillOverlapping && dragContext.lastValidPos) {
+      const lastBox = { left: dragContext.lastValidPos.left, top: dragContext.lastValidPos.top, width, height };
+      const lastStillValid =
+        (!anchorClock || !getBufferedOverlap(lastBox, anchorClock, BUFFER_GAP - 1)) &&
+        !hasAnyBufferedOverlap(lastBox, movableOthers, BUFFER_GAP - 1);
+      if (lastStillValid) {
+        candidate = { left: dragContext.lastValidPos.left, top: dragContext.lastValidPos.top };
+      }
+    } else if (!stillOverlapping) {
+      dragContext.lastValidPos = { left: candidate.left, top: candidate.top };
+      // Keep slotOrigin fresh whenever the dragged card is moving cleanly in open space
+      if (!hadNeighborOverlap) {
+        dragContext.slotOrigin = { left: candidate.left, top: candidate.top };
+      }
     }
 
     // Collect buffer highlights for any card resting at BUFFER_GAP (20px) from the dragged card
@@ -760,7 +985,7 @@
       if (hl) bufferHighlights.push(hl);
     });
 
-    renderSnapGuides(snapped.guides, bufferHighlights);
+    renderSnapGuides(filterValidGuides(snapped.guides, candidate), bufferHighlights);
     return candidate;
   }
 
@@ -786,7 +1011,8 @@
         }
       }
 
-      if (isValidWidgetPlacement(nextLeft, nextTop, other.width, other.height, anchorClock)) {
+      const remaining = others.filter(c => c.el !== other.el);
+      if (isValidWidgetPlacement(nextLeft, nextTop, other.width, other.height, anchorClock, remaining)) {
         persistCardPosition(other, nextLeft, nextTop, true);
         visitedEls.push(other.el);
         cascadePushFrom(other, visitedEls, anchorClock);
@@ -796,6 +1022,7 @@
 
   /********************************************************************************
    * Non-Overlapping Slot Finder (For Opening/Spawning Cards & Default Positions)
+   * Handles any Main Clock position (top, middle, or bottom of viewport).
    ********************************************************************************/
   function findAvailableSlot(cardEl, preferredSide = "left", fallbackWidth = 450, fallbackHeight = 160, existingCardsOverride = null) {
     const rect = cardEl ? cardEl.getBoundingClientRect() : { width: 0, height: 0 };
@@ -804,15 +1031,26 @@
 
     const obstacles = existingCardsOverride || getVisibleCards(cardEl);
     const clockEl = document.querySelector(".clock");
-    const clockRect = clockEl ? clockEl.getBoundingClientRect() : { left: 535, right: 1385, top: 80, bottom: 450 };
+    const clockRect = clockEl ? clockEl.getBoundingClientRect() : { left: 535, right: 1385, top: 80, bottom: 450, width: 850, height: 370 };
 
-    const leftColX = Math.max(VIEWPORT_MARGIN, clockRect.left - width - BUFFER_GAP);
-    const rightColX = Math.min(window.innerWidth - width - VIEWPORT_MARGIN, clockRect.right + BUFFER_GAP);
-    const startTop = Math.max(MIN_TOP, Math.round(clockRect.top));
+    const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
+    const maxTop = Math.max(MIN_TOP, window.innerHeight - height - VIEWPORT_MARGIN);
+
+    const leftColX = Math.round(Math.max(VIEWPORT_MARGIN, Math.min(clockRect.left - width - BUFFER_GAP, maxLeft)));
+    const rightColX = Math.round(Math.max(VIEWPORT_MARGIN, Math.min(clockRect.right + BUFFER_GAP, maxLeft)));
 
     const columnsToTry = preferredSide === "right"
       ? [rightColX, leftColX]
       : [leftColX, rightColX];
+
+    function fitsInViewport(testLeft, testTop) {
+      return (
+        testLeft >= VIEWPORT_MARGIN - 1 &&
+        testLeft + width <= window.innerWidth - VIEWPORT_MARGIN + 1 &&
+        testTop >= MIN_TOP - 1 &&
+        testTop + height <= window.innerHeight - VIEWPORT_MARGIN + 1
+      );
+    }
 
     function collidesWithAny(testLeft, testTop) {
       const box = { left: testLeft, top: testTop, width, height };
@@ -824,13 +1062,10 @@
       return null;
     }
 
-    // Try preferred column, then opposite column
-    for (let c = 0; c < columnsToTry.length; c++) {
-      const colLeft = Math.round(columnsToTry[c]);
-      let candidateTop = startTop;
+    function scanColumn(colLeft, startY) {
+      let candidateTop = Math.max(MIN_TOP, Math.round(startY));
       let safety = 0;
-
-      while (candidateTop + height <= window.innerHeight - VIEWPORT_MARGIN && safety < 30) {
+      while (candidateTop <= maxTop && safety < 30) {
         const blocker = collidesWithAny(colLeft, candidateTop);
         if (!blocker) {
           return clampToViewport(colLeft, candidateTop, width, height);
@@ -838,25 +1073,76 @@
         candidateTop = Math.round(blocker.bottom + BUFFER_GAP);
         safety++;
       }
+      return null;
     }
 
-    // Fallback: try placing below the Main Clock
-    const belowClockTop = Math.round(clockRect.bottom + BUFFER_GAP);
-    const belowCandidatesX = [
-      Math.round(clockRect.left),
-      Math.round(clockRect.right - width),
-      leftColX,
-      rightColX
-    ];
-    for (let i = 0; i < belowCandidatesX.length; i++) {
-      const x = belowCandidatesX[i];
-      if (!collidesWithAny(x, belowClockTop)) {
-        return clampToViewport(x, belowClockTop, width, height);
+    // 1. Try preferred column & opposite column starting at clock top, then from MIN_TOP
+    //    (starting from MIN_TOP ensures space above a bottom-placed clock is used!)
+    const clockTopStart = Math.max(MIN_TOP, Math.round(clockRect.top));
+    const startPoints = clockTopStart > MIN_TOP + BUFFER_GAP
+      ? [clockTopStart, MIN_TOP]
+      : [MIN_TOP];
+
+    for (let s = 0; s < startPoints.length; s++) {
+      for (let c = 0; c < columnsToTry.length; c++) {
+        const found = scanColumn(columnsToTry[c], startPoints[s]);
+        if (found) return found;
       }
     }
 
-    // Final fallback: stack at bottom of preferred column clamped to viewport
-    return clampToViewport(columnsToTry[0], startTop, width, height);
+    // 2. Try placing ABOVE the Main Clock (essential when clock is moved toward the bottom)
+    const aboveClockBottomLimit = Math.round(clockRect.top - height - BUFFER_GAP);
+    if (aboveClockBottomLimit >= MIN_TOP) {
+      const aboveColsX = [
+        Math.round(clockRect.left),
+        Math.round(clockRect.right - width),
+        Math.round(clockRect.left + (clockRect.width - width) / 2),
+        leftColX,
+        rightColX
+      ];
+      const aboveRowsY = [aboveClockBottomLimit, MIN_TOP];
+      for (let r = 0; r < aboveRowsY.length; r++) {
+        const y = aboveRowsY[r];
+        for (let i = 0; i < aboveColsX.length; i++) {
+          const x = Math.round(Math.max(VIEWPORT_MARGIN, Math.min(aboveColsX[i], maxLeft)));
+          if (fitsInViewport(x, y) && !collidesWithAny(x, y)) {
+            return clampToViewport(x, y, width, height);
+          }
+        }
+      }
+    }
+
+    // 3. Try placing BELOW the Main Clock
+    const belowClockTop = Math.round(clockRect.bottom + BUFFER_GAP);
+    if (belowClockTop <= maxTop) {
+      const belowCandidatesX = [
+        Math.round(clockRect.left),
+        Math.round(clockRect.right - width),
+        Math.round(clockRect.left + (clockRect.width - width) / 2),
+        leftColX,
+        rightColX
+      ];
+      for (let i = 0; i < belowCandidatesX.length; i++) {
+        const x = Math.round(Math.max(VIEWPORT_MARGIN, Math.min(belowCandidatesX[i], maxLeft)));
+        if (fitsInViewport(x, belowClockTop) && !collidesWithAny(x, belowClockTop)) {
+          return clampToViewport(x, belowClockTop, width, height);
+        }
+      }
+    }
+
+    // 4. General viewport scan fallback (finds any open pocket anywhere on screen)
+    const stepX = 40;
+    const stepY = 40;
+    for (let y = MIN_TOP; y <= maxTop; y += stepY) {
+      for (let x = VIEWPORT_MARGIN; x <= maxLeft; x += stepX) {
+        if (!collidesWithAny(x, y)) {
+          return clampToViewport(x, y, width, height);
+        }
+      }
+    }
+
+    // Final fallback: clamped preferred column at top of viewport
+    return clampToViewport(columnsToTry[0], MIN_TOP, width, height);
   }
 
   /********************************************************************************
@@ -896,7 +1182,8 @@
         const gapFromPrev = card.top - prevBottomCursor;
         if (gapFromPrev >= -10 && gapFromPrev <= BUFFER_GAP * 2.5) {
           const targetTop = newBottomCursor + BUFFER_GAP;
-          if (isValidWidgetPlacement(card.left, targetTop, card.width, card.height, anchorClock)) {
+          const otherMovables = movableCards.filter(c => c.el !== card.el);
+          if (isValidWidgetPlacement(card.left, targetTop, card.width, card.height, anchorClock, otherMovables)) {
             prevBottomCursor = card.bottom;
             persistCardPosition(card, card.left, targetTop, true);
             newBottomCursor = card.bottom;
@@ -916,9 +1203,12 @@
         if (isValidWidgetPlacement(card.left, minAllowedTop, card.width, card.height, anchorClock)) {
           persistCardPosition(card, card.left, minAllowedTop, true);
         } else {
-          // Even if viewport is short, clamp to viewport bottom or move to an available slot so it never overlaps
+          // Even if viewport is short or Main Clock is below, only clamp if it stays clear of both currentDesc and Main Clock
           const clamped = clampToViewport(card.left, minAllowedTop, card.width, card.height);
-          if (!getBufferedOverlap({ left: clamped.left, top: clamped.top, width: card.width, height: card.height }, currentDesc, BUFFER_GAP - 2)) {
+          const clampedBox = { left: clamped.left, top: clamped.top, width: card.width, height: card.height };
+          const hitsCurrent = getBufferedOverlap(clampedBox, currentDesc, BUFFER_GAP - 2);
+          const hitsClock = anchorClock && getBufferedOverlap(clampedBox, anchorClock, BUFFER_GAP - 2);
+          if (!hitsCurrent && !hitsClock) {
             persistCardPosition(card, clamped.left, clamped.top, true);
           } else {
             const altSlot = findAvailableSlot(card.el, currentDesc.centerX < window.innerWidth / 2 ? "right" : "left", card.width, card.height);
@@ -972,7 +1262,8 @@
 
     cardsBelow.forEach(card => {
       if (card.top > currentTopCursor + 2) {
-        if (isValidWidgetPlacement(card.left, currentTopCursor, card.width, card.height, anchorClock)) {
+        const otherMovables = allCards.filter(c => !c.isAnchor && c.el !== card.el);
+        if (isValidWidgetPlacement(card.left, currentTopCursor, card.width, card.height, anchorClock, otherMovables)) {
           persistCardPosition(card, card.left, currentTopCursor, true);
         }
       }

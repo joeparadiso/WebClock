@@ -173,7 +173,7 @@ document.addEventListener("DOMContentLoaded", function () {
     return `${monthShort} ${targetDate.getDate()}, ${timeStr}`;
   }
 
-  const TIMER_DEFAULT_WIDTH = 415;
+  const TIMER_DEFAULT_WIDTH = 450;
   const TIMER_GAP = 20;
 
   function setAlarmPositionFromLayout(id, left, top) {
