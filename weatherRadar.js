@@ -15,18 +15,44 @@
 (function () {
   "use strict";
 
-  const DEDHAM_LAT = 42.228205;
-  const DEDHAM_LON = -71.174505;
+  const DEFAULT_LAT = 42.228205;
+  const DEFAULT_LON = -71.174505;
+  const DEFAULT_LOCATION_NAME = "Dedham, MA";
   const DEFAULT_ZOOM = 8;
 
   const RAINVIEWER_API_URL = "https://api.rainviewer.com/public/weather-maps.json";
-  const OPEN_METEO_URL =
-    `https://api.open-meteo.com/v1/forecast?latitude=${DEDHAM_LAT}&longitude=${DEDHAM_LON}` +
-    `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,is_day` +
-    `&hourly=temperature_2m,precipitation_probability,weather_code,is_day` +
-    `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,wind_speed_10m_max` +
-    `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FNew_York&forecast_days=5`;
-  const NWS_ALERTS_URL = `https://api.weather.gov/alerts/active?point=${DEDHAM_LAT},${DEDHAM_LON}`;
+
+  function getSettings() {
+    const s = window.WebClockSettings ? window.WebClockSettings.get() : null;
+    const isMetric = s && s.units === "metric";
+    return {
+      locationName: (s && s.locationName) || DEFAULT_LOCATION_NAME,
+      lat: s && Number.isFinite(s.latitude) ? s.latitude : DEFAULT_LAT,
+      lon: s && Number.isFinite(s.longitude) ? s.longitude : DEFAULT_LON,
+      isMetric,
+      use24h: s ? s.clockFormat === "24h" : false,
+      tempUnit: isMetric ? "°C" : "°F",
+      windUnit: isMetric ? "km/h" : "mph",
+      precipUnit: isMetric ? "mm" : "in"
+    };
+  }
+
+  function buildOpenMeteoUrl(cfg) {
+    const tempParam = cfg.isMetric ? "celsius" : "fahrenheit";
+    const windParam = cfg.isMetric ? "kmh" : "mph";
+    const precipParam = cfg.isMetric ? "mm" : "inch";
+    return (
+      `https://api.open-meteo.com/v1/forecast?latitude=${cfg.lat}&longitude=${cfg.lon}` +
+      `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,is_day` +
+      `&hourly=temperature_2m,precipitation_probability,weather_code,is_day` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,wind_speed_10m_max` +
+      `&temperature_unit=${tempParam}&wind_speed_unit=${windParam}&precipitation_unit=${precipParam}&timezone=auto&forecast_days=5`
+    );
+  }
+
+  function buildNwsAlertsUrl(cfg) {
+    return `https://api.weather.gov/alerts/active?point=${cfg.lat},${cfg.lon}`;
+  }
 
   const BASEMAPS = {
     dark: {
@@ -122,13 +148,18 @@
 
   function formatTime12h(date) {
     if (!(date instanceof Date) || isNaN(date)) return "--:--";
-    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const cfg = getSettings();
+    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: !cfg.use24h });
   }
 
   function formatHourLabel(isoString) {
     const d = new Date(isoString);
     if (isNaN(d)) return "--";
-    return d.toLocaleTimeString([], { hour: "numeric" });
+    const cfg = getSettings();
+    if (cfg.use24h) {
+      return `${String(d.getHours()).padStart(2, "0")}:00`;
+    }
+    return d.toLocaleTimeString([], { hour: "numeric", hour12: true });
   }
 
   function formatDayLabel(isoDate, index) {
@@ -158,6 +189,18 @@
     }
   }
 
+  function updateLocationLabels() {
+    const cfg = getSettings();
+    if (els.modalTitle) {
+      els.modalTitle.textContent = `${cfg.locationName} — Weather Radar & Forecast`;
+    }
+    if (els.recenterBtn) {
+      const shortCity = cfg.locationName.split(",")[0].trim() || "Home";
+      els.recenterBtn.textContent = `⌖ ${shortCity}`;
+      els.recenterBtn.title = `Recenter map on ${cfg.locationName}`;
+    }
+  }
+
   function initMapIfNeeded() {
     if (map) return true;
     if (typeof window.L === "undefined") {
@@ -165,8 +208,9 @@
       return false;
     }
 
+    const cfg = getSettings();
     map = window.L.map(els.mapContainer, {
-      center: [DEDHAM_LAT, DEDHAM_LON],
+      center: [cfg.lat, cfg.lon],
       zoom: DEFAULT_ZOOM,
       minZoom: 4,
       maxZoom: 12,
@@ -183,9 +227,9 @@
       iconAnchor: [11, 11]
     });
 
-    homeMarker = window.L.marker([DEDHAM_LAT, DEDHAM_LON], { icon: homeIcon })
+    homeMarker = window.L.marker([cfg.lat, cfg.lon], { icon: homeIcon })
       .addTo(map)
-      .bindPopup("<strong>Dedham, MA</strong><br>Home Station");
+      .bindPopup(`<strong>${escapeHtml(cfg.locationName)}</strong><br>Home Station`);
 
     return true;
   }
@@ -228,7 +272,8 @@
 
   function recenterMap() {
     if (!map) return;
-    map.flyTo([DEDHAM_LAT, DEDHAM_LON], DEFAULT_ZOOM, { duration: 0.6 });
+    const cfg = getSettings();
+    map.flyTo([cfg.lat, cfg.lon], DEFAULT_ZOOM, { duration: 0.6 });
   }
 
   /********************************************************************************
@@ -405,7 +450,8 @@
    ********************************************************************************/
   async function fetchForecast() {
     try {
-      const res = await fetch(OPEN_METEO_URL);
+      const cfg = getSettings();
+      const res = await fetch(buildOpenMeteoUrl(cfg));
       if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
       const data = await res.json();
       lastForecastData = data;
@@ -424,6 +470,8 @@
   function renderForecast(data) {
     if (!data) return;
 
+    const cfg = getSettings();
+
     // 1. Current Conditions
     const cur = data.current || {};
     const daily = data.daily || {};
@@ -431,11 +479,11 @@
 
     if (els.currentIcon) els.currentIcon.textContent = curWmo.icon;
     if (els.currentTemp && typeof cur.temperature_2m === "number") {
-      els.currentTemp.textContent = `${Math.round(cur.temperature_2m)}°F`;
+      els.currentTemp.textContent = `${Math.round(cur.temperature_2m)}${cfg.tempUnit}`;
     }
     if (els.currentDesc) els.currentDesc.textContent = curWmo.label;
     if (els.metricFeels && typeof cur.apparent_temperature === "number") {
-      els.metricFeels.textContent = `${Math.round(cur.apparent_temperature)}°F`;
+      els.metricFeels.textContent = `${Math.round(cur.apparent_temperature)}${cfg.tempUnit}`;
     }
     if (els.metricHumidity && typeof cur.relative_humidity_2m === "number") {
       els.metricHumidity.textContent = `${Math.round(cur.relative_humidity_2m)}%`;
@@ -443,27 +491,33 @@
     if (els.metricWind && typeof cur.wind_speed_10m === "number") {
       const speed = Math.round(cur.wind_speed_10m);
       const gusts = typeof cur.wind_gusts_10m === "number" ? Math.round(cur.wind_gusts_10m) : null;
-      els.metricWind.textContent = gusts && gusts > speed + 3 ? `${speed} / ${gusts} mph` : `${speed} mph`;
+      els.metricWind.textContent = gusts && gusts > speed + 3
+        ? `${speed} / ${gusts} ${cfg.windUnit}`
+        : `${speed} ${cfg.windUnit}`;
     }
     if (els.metricPressure && typeof cur.surface_pressure === "number") {
-      const inHg = (cur.surface_pressure * 0.02953).toFixed(2);
-      els.metricPressure.textContent = `${inHg} inHg`;
+      if (cfg.isMetric) {
+        els.metricPressure.textContent = `${Math.round(cur.surface_pressure)} hPa`;
+      } else {
+        const inHg = (cur.surface_pressure * 0.02953).toFixed(2);
+        els.metricPressure.textContent = `${inHg} inHg`;
+      }
     }
     if (els.metricUv && Array.isArray(daily.uv_index_max) && typeof daily.uv_index_max[0] === "number") {
       const uv = daily.uv_index_max[0];
       els.metricUv.textContent = `${uv.toFixed(1)} max`;
     }
     if (els.metricPrecip && typeof cur.precipitation === "number") {
-      els.metricPrecip.textContent = `${cur.precipitation.toFixed(2)} in`;
+      els.metricPrecip.textContent = `${cur.precipitation.toFixed(cfg.isMetric ? 1 : 2)} ${cfg.precipUnit}`;
     }
     if (els.forecastUpdated) {
       els.forecastUpdated.textContent = `Updated ${formatTime12h(new Date())}`;
     }
 
-    // Update Dedham home marker popup with live conditions
+    // Update home marker popup with live conditions
     if (homeMarker && typeof cur.temperature_2m === "number") {
       homeMarker.setPopupContent(
-        `<strong>Dedham, MA</strong><br>${curWmo.icon} ${Math.round(cur.temperature_2m)}°F &bull; ${escapeHtml(curWmo.label)}`
+        `<strong>${escapeHtml(cfg.locationName)}</strong><br>${curWmo.icon} ${Math.round(cur.temperature_2m)}${cfg.tempUnit} &bull; ${escapeHtml(curWmo.label)}`
       );
     }
 
@@ -543,10 +597,17 @@
 
   async function fetchNwsAlerts() {
     try {
-      const res = await fetch(NWS_ALERTS_URL, {
+      const cfg = getSettings();
+      const res = await fetch(buildNwsAlertsUrl(cfg), {
         headers: { Accept: "application/geo+json" }
       });
-      if (!res.ok) throw new Error(`NWS HTTP ${res.status}`);
+      if (!res.ok) {
+        // Non-US coordinates return 404/400 from NWS; clear any stale alerts cleanly
+        activeAlerts = [];
+        renderAlertIndicators();
+        renderAlertsBanner();
+        return;
+      }
       const data = await res.json();
       activeAlerts = Array.isArray(data.features) ? data.features : [];
       renderAlertIndicators();
@@ -685,6 +746,7 @@
       weatherWidget: document.getElementById("weather-widget"),
       widgetAlertPill: document.getElementById("weather-alert-pill"),
       overlay: document.getElementById("weather-radar-modal-overlay"),
+      modalTitle: document.getElementById("weather-radar-title"),
       closeBtn: document.getElementById("close-weather-radar-modal"),
       refreshBtn: document.getElementById("radar-refresh-btn"),
       statusText: document.getElementById("radar-status-text"),
@@ -786,6 +848,25 @@
         }
       });
     }
+
+    // Sync title/recenter label with saved location & react to live settings updates
+    updateLocationLabels();
+    window.addEventListener("webclock:settings-changed", () => {
+      const cfg = getSettings();
+      updateLocationLabels();
+      if (homeMarker) {
+        homeMarker.setLatLng([cfg.lat, cfg.lon]);
+      }
+      if (map) {
+        map.setView([cfg.lat, cfg.lon], DEFAULT_ZOOM);
+      }
+      lastForecastData = null;
+      fetchNwsAlerts();
+      if (isModalOpen) {
+        fetchForecast();
+        if (radarFrames.length > 0) showFrame(currentFrameIndex);
+      }
+    });
 
     // Background NWS alerts polling so alert badges show on the dashboard automatically
     fetchNwsAlerts();

@@ -117,7 +117,8 @@ document.addEventListener("DOMContentLoaded", function () {
       dateEl.textContent = `${DAY_NAMES[now.getDay()]}, ${MONTH_NAMES[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
     }
 
-    const rawHours = now.getHours() % 12 || 12;
+    const use24Hour = window.WebClockSettings && window.WebClockSettings.get().clockFormat === "24h";
+    const rawHours = use24Hour ? now.getHours() : (now.getHours() % 12 || 12);
     const hours = String(rawHours).padStart(2, "0");
     const minutes = String(now.getMinutes()).padStart(2, "0");
     const seconds = String(now.getSeconds()).padStart(2, "0");
@@ -1423,4 +1424,5 @@ document.addEventListener("DOMContentLoaded", function () {
   // Initialize clock immediately on load and tick every 1000ms
   updateClock();
   setInterval(updateClock, 1000);
+  window.addEventListener("webclock:settings-changed", updateClock);
 });

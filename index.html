@@ -19,14 +19,15 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Baumans&family=Chivo+Mono:wght@100..900&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-    <link rel="stylesheet" href="styles.css?v=3.11" />
+    <link rel="stylesheet" href="styles.css?v=3.12" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
+    <script type="text/javascript" src="settings.js?v=1.0" defer></script>
     <script type="text/javascript" src="themes.js?v=3.4" defer></script>
     <script type="text/javascript" src="themeStudio.js?v=3.4" defer></script>
-    <script type="text/javascript" src="weather.js?v=3.3" defer></script>
-    <script type="text/javascript" src="weatherRadar.js?v=1.1" defer></script>
-    <script type="text/javascript" src="clock.js?v=3.6" defer></script>
-    <script type="text/javascript" src="sunTimes.js?v=3.3" defer></script>
+    <script type="text/javascript" src="weather.js?v=3.4" defer></script>
+    <script type="text/javascript" src="weatherRadar.js?v=1.2" defer></script>
+    <script type="text/javascript" src="clock.js?v=3.7" defer></script>
+    <script type="text/javascript" src="sunTimes.js?v=3.4" defer></script>
     <script type="text/javascript" src="nextTrain.js?v=3.4" defer></script>
     <script type="text/javascript" src="trainTracker.js?v=1.0" defer></script>
     <script type="text/javascript" src="snapLayout.js?v=1.1" defer></script>
@@ -39,7 +40,7 @@
     <nav class="navbar" aria-label="Main Navigation">
       <button class="menu-toggle" id="mobile-menu" aria-label="Toggle navigation menu" aria-expanded="false" type="button">☰</button>
       <div class="nav-actions">
-        <button class="nav-radar-link" id="open-weather-radar-btn" type="button" title="Open live weather radar, forecast, and NWS alerts">
+        <button class="nav-radar-link" id="open-weather-radar-btn" type="button" title="Open live weather radar, forecast, and NWS alerts (Shortcut: R)">
           <svg class="nav-radar-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path>
             <path d="M16.24 7.76a6 6 0 0 1 0 8.49"></path>
@@ -50,10 +51,27 @@
           <span>Weather Radar</span>
           <span class="nav-radar-alert-dot" id="nav-radar-alert-dot" style="display: none;" aria-hidden="true"></span>
         </button>
-        <button class="nav-tidy-link" id="tidy-layout-btn" type="button" title="Snap and evenly space all open dashboard cards">＋ Tidy Layout</button>
-        <button class="nav-todo-link" id="open-todo-btn" type="button">＋ Create To-Do</button>
-        <button class="nav-stopwatch-link" id="open-stopwatch-btn" type="button">＋ Create Timer</button>
-        <button class="nav-timer-link" id="open-timer-modal" type="button">＋ Create Alarm</button>
+        <button class="nav-tidy-link" id="tidy-layout-btn" type="button" title="Snap and evenly space all open dashboard cards (Shortcut: L)">⊞ Tidy Layout</button>
+        <div class="nav-widgets-dropdown" id="nav-widgets-dropdown">
+          <button class="nav-widgets-toggle" id="nav-widgets-toggle" type="button" aria-haspopup="true" aria-expanded="false" title="Create dashboard widgets">
+            <span>＋ Widgets</span>
+            <span class="nav-widgets-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="nav-widgets-menu" id="nav-widgets-menu" role="menu" aria-label="Create Dashboard Widgets">
+            <button class="nav-widgets-item nav-todo-link" id="open-todo-btn" type="button" role="menuitem">
+              <span class="nav-widgets-item-label">📝 Create To-Do</span>
+              <kbd class="nav-kbd">T</kbd>
+            </button>
+            <button class="nav-widgets-item nav-stopwatch-link" id="open-stopwatch-btn" type="button" role="menuitem">
+              <span class="nav-widgets-item-label">⏱ Create Timer</span>
+              <kbd class="nav-kbd">S</kbd>
+            </button>
+            <button class="nav-widgets-item nav-timer-link" id="open-timer-modal" type="button" role="menuitem">
+              <span class="nav-widgets-item-label">⏰ Create Alarm</span>
+              <kbd class="nav-kbd">A</kbd>
+            </button>
+          </div>
+        </div>
       </div>
       
       <!-- Hamburger Dropdown Menu -->
@@ -75,6 +93,12 @@
           <button id="open-theme-studio-btn" class="nav-studio-btn" type="button" onclick="if(window.ThemeStudio && !this.disabled) window.ThemeStudio.openStudio();">
             <span class="btn-icon">🎨</span>
             <span class="btn-text">Open Theme Studio</span>
+          </button>
+        </li>
+        <li class="nav-settings-item">
+          <button id="open-settings-btn" class="nav-settings-btn" type="button">
+            <span class="btn-icon">⚙️</span>
+            <span class="btn-text">Settings &amp; Backup</span>
           </button>
         </li>
       </ul>
@@ -242,6 +266,138 @@
             <button type="submit" class="btn-submit" id="submit-timer-btn">Set Alarm</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         Settings, Keyboard Shortcuts & Backup Modal Overlay
+    ========================================================================= -->
+    <div id="settings-modal-overlay" class="modal-overlay settings-modal-overlay" aria-hidden="true">
+      <div class="modal-card settings-modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+        <div class="modal-header settings-modal-header">
+          <div>
+            <h2 id="settings-modal-title">⚙️ WebClock Settings</h2>
+            <p class="settings-modal-subtitle">Customize location, units, display visibility, shortcuts, and backups</p>
+          </div>
+          <button type="button" class="modal-close-btn" id="close-settings-modal" aria-label="Close settings modal">✕</button>
+        </div>
+
+        <div class="settings-modal-body">
+          <!-- Section 1: Location -->
+          <section class="settings-section">
+            <div class="settings-section-header">
+              <h3>📍 Location (Weather, Sun &amp; Radar)</h3>
+              <button type="button" class="settings-link-btn" id="settings-reset-location-btn">Reset to Dedham, MA</button>
+            </div>
+            <div class="settings-location-search-row">
+              <input type="text" id="settings-location-search" placeholder="Search city (e.g., Boston, MA or Seattle)" autocomplete="off" />
+              <button type="button" class="settings-action-btn" id="settings-location-search-btn">Search</button>
+            </div>
+            <div id="settings-location-results" class="settings-location-results" style="display: none;"></div>
+            <div class="settings-grid-3">
+              <div class="settings-field">
+                <label for="settings-location-name">Display Name</label>
+                <input type="text" id="settings-location-name" placeholder="Dedham, MA" />
+              </div>
+              <div class="settings-field">
+                <label for="settings-latitude">Latitude</label>
+                <input type="number" id="settings-latitude" step="0.000001" min="-90" max="90" />
+              </div>
+              <div class="settings-field">
+                <label for="settings-longitude">Longitude</label>
+                <input type="number" id="settings-longitude" step="0.000001" min="-180" max="180" />
+              </div>
+            </div>
+          </section>
+
+          <!-- Section 2: Time & Units -->
+          <section class="settings-section">
+            <div class="settings-section-header">
+              <h3>🕒 Time Format &amp; Units</h3>
+            </div>
+            <div class="settings-grid-2">
+              <div class="settings-field">
+                <label>Clock Format</label>
+                <div class="settings-segmented" role="group" aria-label="Clock Format">
+                  <button type="button" class="settings-seg-btn" data-setting="clockFormat" data-value="12h">12-Hour</button>
+                  <button type="button" class="settings-seg-btn" data-setting="clockFormat" data-value="24h">24-Hour</button>
+                </div>
+              </div>
+              <div class="settings-field">
+                <label>Weather Units</label>
+                <div class="settings-segmented" role="group" aria-label="Weather Units">
+                  <button type="button" class="settings-seg-btn" data-setting="units" data-value="imperial">°F / mph</button>
+                  <button type="button" class="settings-seg-btn" data-setting="units" data-value="metric">°C / km/h</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Section 3: Main Clock Card Sections -->
+          <section class="settings-section">
+            <div class="settings-section-header">
+              <h3>👁️ Main Clock Card Sections</h3>
+            </div>
+            <div class="settings-toggles-list">
+              <label class="settings-toggle-row">
+                <span>Show MBTA Commuter Rail Tracker</span>
+                <input type="checkbox" id="settings-show-transit" />
+              </label>
+              <label class="settings-toggle-row">
+                <span>Show Weather Widget</span>
+                <input type="checkbox" id="settings-show-weather" />
+              </label>
+              <label class="settings-toggle-row">
+                <span>Show Sunrise &amp; Sunset Times</span>
+                <input type="checkbox" id="settings-show-suntimes" />
+              </label>
+            </div>
+          </section>
+
+          <!-- Section 4: Keyboard Shortcuts -->
+          <section class="settings-section">
+            <div class="settings-section-header">
+              <h3>⌨️ Keyboard Shortcuts</h3>
+              <label class="settings-inline-toggle">
+                <input type="checkbox" id="settings-shortcuts-enabled" />
+                <span>Enabled</span>
+              </label>
+            </div>
+            <div class="settings-shortcuts-grid">
+              <div class="shortcut-item"><kbd>F</kbd><span>Toggle Focus Mode</span></div>
+              <div class="shortcut-item"><kbd>R</kbd><span>Weather Radar Modal</span></div>
+              <div class="shortcut-item"><kbd>M</kbd><span>Live Train Map</span></div>
+              <div class="shortcut-item"><kbd>T</kbd><span>Toggle To-Do List</span></div>
+              <div class="shortcut-item"><kbd>S</kbd><span>Create Timer</span></div>
+              <div class="shortcut-item"><kbd>A</kbd><span>Create Alarm</span></div>
+              <div class="shortcut-item"><kbd>L</kbd><span>Tidy Layout</span></div>
+              <div class="shortcut-item"><kbd>,</kbd><span>Open Settings</span></div>
+              <div class="shortcut-item"><kbd>Esc</kbd><span>Close Open Modal</span></div>
+            </div>
+          </section>
+
+          <!-- Section 5: Backup & Restore -->
+          <section class="settings-section">
+            <div class="settings-section-header">
+              <h3>💾 Backup &amp; Restore (JSON)</h3>
+            </div>
+            <p class="settings-backup-desc">Export or import all saved themes, To-Do items, timers, alarms, card positions, and preferences as a single JSON file.</p>
+            <div class="settings-backup-actions">
+              <button type="button" class="settings-action-btn" id="settings-export-json-btn">⬇ Export Backup (.json)</button>
+              <button type="button" class="settings-action-btn secondary" id="settings-import-json-btn">⬆ Import Backup (.json)</button>
+              <input type="file" id="settings-import-file-input" accept="application/json,.json" style="display: none;" />
+            </div>
+            <div id="settings-backup-status" class="settings-backup-status" style="display: none;" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <div class="settings-modal-footer">
+          <span id="settings-save-status" class="settings-save-status" aria-live="polite"></span>
+          <div class="settings-footer-actions">
+            <button type="button" class="btn-cancel" id="settings-cancel-btn">Close</button>
+            <button type="button" class="btn-submit" id="settings-save-btn">Save Settings</button>
+          </div>
+        </div>
       </div>
     </div>
 

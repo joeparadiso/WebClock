@@ -6245,3 +6245,550 @@ body {
     width: 100%;
   }
 }
+
+/*=============================================================================================
+*     Quality-of-Life: Grouped Widgets Navbar, Visibility Toggles & Settings Modal
+===============================================================================================*/
+
+/* Section visibility toggles controlled by WebClockSettings */
+body.hide-transit-widget #transitWidget {
+  display: none !important;
+}
+
+body.hide-weather-widget #weather-widget {
+  display: none !important;
+}
+
+body.hide-sun-times #sunriseContainer,
+body.hide-sun-times #sunsetContainer {
+  display: none !important;
+}
+
+body.hide-sun-times #clockSunContainer {
+  justify-content: center;
+}
+
+/* Settings Button in Hamburger Menu */
+.nav-settings-item {
+  width: 100%;
+  margin-top: 8px !important;
+}
+
+.nav-settings-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 16px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  font-family: "Baumans", serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: all 0.22s ease;
+}
+
+.nav-settings-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: var(--box-shadow-color);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--box-shadow-color) 40%, transparent);
+}
+
+/* Grouped `＋ Widgets` Dropdown in Top Navbar */
+.nav-widgets-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.nav-widgets-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid color-mix(in srgb, var(--navbar-text-color) 35%, transparent);
+  border-radius: 8px;
+  color: var(--navbar-text-color);
+  font-family: "Baumans", serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 5px 11px;
+  line-height: 1;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease, text-shadow 0.2s ease;
+}
+
+.nav-widgets-toggle:hover,
+.nav-widgets-dropdown.is-open .nav-widgets-toggle {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: var(--box-shadow-color);
+  text-shadow: 0 0 10px var(--box-shadow-color);
+}
+
+.nav-widgets-caret {
+  font-size: 0.85em;
+  transition: transform 0.2s ease;
+}
+
+.nav-widgets-dropdown.is-open .nav-widgets-caret {
+  transform: rotate(180deg);
+}
+
+.nav-widgets-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  min-width: 225px;
+  padding: 8px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, var(--clock-bg1), var(--clock-bg2));
+  border: 1.5px solid var(--box-shadow-color);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.72), 0 0 18px color-mix(in srgb, var(--box-shadow-color) 35%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  flex-direction: column;
+  gap: 4px;
+  z-index: 1200;
+}
+
+.nav-widgets-dropdown.is-open .nav-widgets-menu {
+  display: flex;
+}
+
+.nav-widgets-menu .nav-widgets-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--text-color);
+  font-family: "Baumans", serif;
+  font-size: 1.02rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.nav-widgets-menu .nav-widgets-item:hover {
+  transform: none;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--box-shadow-color);
+  text-shadow: 0 0 8px var(--box-shadow-color);
+}
+
+.nav-kbd {
+  font-family: "Chivo Mono", monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--text-color);
+  opacity: 0.85;
+}
+
+/* Settings Modal Overlay & Card */
+.settings-modal-overlay {
+  z-index: 2200;
+  padding: 16px !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.settings-modal-card {
+  width: 100%;
+  max-width: 700px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 24px;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--tracker-bg1, var(--clock-bg1)), var(--tracker-bg2, var(--clock-bg2)));
+  color: var(--tracker-text, var(--text-color));
+}
+
+.settings-modal-header {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+}
+
+.settings-modal-header h2 {
+  font-family: "Baumans", serif;
+  font-size: 1.5rem;
+  margin: 0 0 3px 0;
+  color: var(--tracker-text, var(--text-color));
+}
+
+.settings-modal-subtitle {
+  font-size: 0.85rem;
+  opacity: 0.82;
+  margin: 0;
+}
+
+.settings-modal-body {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 4px;
+}
+
+.settings-section {
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--tracker-card-bg, rgba(0, 0, 0, 0.36));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.settings-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-section-header h3 {
+  font-family: "Baumans", serif;
+  font-size: 1.08rem;
+  margin: 0;
+  color: var(--tracker-text, var(--text-color));
+}
+
+.settings-link-btn {
+  background: none;
+  border: none;
+  color: var(--box-shadow-color);
+  font-family: "Baumans", serif;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 2px 4px;
+}
+
+.settings-link-btn:hover {
+  opacity: 0.85;
+}
+
+.settings-location-search-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.settings-location-search-row input,
+.settings-field input {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+  font-family: "Chivo Mono", monospace;
+  font-size: 0.88rem;
+}
+
+.settings-location-search-row input:focus,
+.settings-field input:focus {
+  outline: none;
+  border-color: var(--box-shadow-color);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--box-shadow-color) 40%, transparent);
+}
+
+.settings-location-results {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.settings-location-result-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-family: "Baumans", serif;
+  font-size: 0.92rem;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-location-result-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: var(--box-shadow-color);
+}
+
+.loc-result-coords {
+  font-family: "Chivo Mono", monospace;
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+
+.settings-search-msg {
+  font-size: 0.82rem;
+  opacity: 0.85;
+  padding: 6px 8px;
+}
+
+.settings-grid-3 {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 10px;
+}
+
+.settings-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.settings-field label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+/* Segmented Toggle Buttons */
+.settings-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.settings-seg-btn {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--tracker-text, var(--text-color));
+  font-family: "Chivo Mono", monospace;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.settings-seg-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.settings-seg-btn.active {
+  background: var(--box-shadow-color);
+  color: #111111;
+}
+
+/* Visibility Checkboxes */
+.settings-toggles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+  font-size: 0.92rem;
+}
+
+.settings-toggle-row input[type="checkbox"],
+.settings-inline-toggle input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--box-shadow-color);
+  cursor: pointer;
+}
+
+.settings-inline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+/* Keyboard Shortcuts Cheat Sheet */
+.settings-shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.shortcut-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.8rem;
+}
+
+.shortcut-item kbd {
+  font-family: "Chivo Mono", monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  min-width: 24px;
+  text-align: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--box-shadow-color);
+  color: #ffffff;
+}
+
+/* Backup & Restore */
+.settings-backup-desc {
+  font-size: 0.84rem;
+  opacity: 0.85;
+  margin: 0 0 10px 0;
+  line-height: 1.4;
+}
+
+.settings-backup-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-action-btn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--box-shadow-color);
+  background: color-mix(in srgb, var(--box-shadow-color) 22%, rgba(0, 0, 0, 0.35));
+  color: #ffffff;
+  font-family: "Baumans", serif;
+  font-size: 0.94rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.settings-action-btn:hover {
+  background: var(--box-shadow-color);
+  color: #111111;
+  transform: translateY(-1px);
+}
+
+.settings-action-btn.secondary {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.settings-action-btn.secondary:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.settings-backup-status {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-family: "Chivo Mono", monospace;
+}
+
+.settings-backup-status.is-success {
+  background: rgba(0, 230, 118, 0.16);
+  border: 1px solid rgba(0, 230, 118, 0.45);
+  color: #b9f6ca;
+}
+
+.settings-backup-status.is-error {
+  background: rgba(255, 82, 82, 0.18);
+  border: 1px solid rgba(255, 82, 82, 0.55);
+  color: #ffcdd2;
+}
+
+/* Modal Footer */
+.settings-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.settings-save-status {
+  font-family: "Chivo Mono", monospace;
+  font-size: 0.8rem;
+  opacity: 0.9;
+}
+
+.settings-save-status.is-success {
+  color: #69f0ae;
+}
+
+.settings-save-status.is-error {
+  color: #ff8a80;
+}
+
+.settings-footer-actions {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .settings-grid-3,
+  .settings-grid-2,
+  .settings-shortcuts-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .nav-widgets-toggle {
+    font-size: 0.92rem;
+    padding: 4px 8px;
+  }
+}

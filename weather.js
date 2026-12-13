@@ -8,8 +8,21 @@
 
 (function () {
   const API_KEY = "c8308404d372dac83d64419d50deccee";
-  const CITY = "Dedham";
-  const WEATHER_API_URL = `https://api.openweathermap.org/data/2.5/weather?q=${CITY}&units=imperial&appid=${API_KEY}`;
+  const DEFAULT_LAT = 42.228205;
+  const DEFAULT_LON = -71.174505;
+
+  function getConfig() {
+    const s = window.WebClockSettings ? window.WebClockSettings.get() : null;
+    const isMetric = s && s.units === "metric";
+    return {
+      lat: s && Number.isFinite(s.latitude) ? s.latitude : DEFAULT_LAT,
+      lon: s && Number.isFinite(s.longitude) ? s.longitude : DEFAULT_LON,
+      units: isMetric ? "metric" : "imperial",
+      tempUnit: isMetric ? "°C" : "°F",
+      windUnit: isMetric ? "km/h" : "mph",
+      isMetric
+    };
+  }
 
   /********************************************************************************
    * Determines the current period of the day based on the hour
@@ -32,8 +45,11 @@
     const skyEl = document.getElementById("sky-condition");
     const windEl = document.getElementById("wind-speed");
 
+    const cfg = getConfig();
+    const apiUrl = `https://api.openweathermap.org/data/2.5/weather?lat=${cfg.lat}&lon=${cfg.lon}&units=${cfg.units}&appid=${API_KEY}`;
+
     try {
-      const response = await fetch(WEATHER_API_URL);
+      const response = await fetch(apiUrl);
       if (!response.ok) {
         throw new Error(`Weather API returned status ${response.status}`);
       }
@@ -42,17 +58,17 @@
       const period = getPeriodOfDay();
 
       if (tempEl && data.main && typeof data.main.temp !== "undefined") {
-        tempEl.innerHTML = `<span class="weather-label">Temperature:</span><br>${Math.round(data.main.temp)}°F`;
+        tempEl.innerHTML = `<span class="weather-label">Temperature:</span><br>${Math.round(data.main.temp)}${cfg.tempUnit}`;
       }
 
       if (feelsEl && data.main && typeof data.main.feels_like !== "undefined") {
-        feelsEl.innerHTML = `<span class="weather-label">Feels Like:</span><br>${Math.round(data.main.feels_like)}°F`;
+        feelsEl.innerHTML = `<span class="weather-label">Feels Like:</span><br>${Math.round(data.main.feels_like)}${cfg.tempUnit}`;
       }
 
       if (highLowEl && data.main) {
         const high = Math.round(data.main.temp_max);
         const low = Math.round(data.main.temp_min);
-        highLowEl.innerHTML = `<span class="weather-label">${period}&nbsp;Temps:</span><br>${high}°F&nbsp;/&nbsp;${low}°F`;
+        highLowEl.innerHTML = `<span class="weather-label">${period}&nbsp;Temps:</span><br>${high}${cfg.tempUnit}&nbsp;/&nbsp;${low}${cfg.tempUnit}`;
       }
 
       if (skyEl && data.weather && data.weather[0]) {
@@ -62,8 +78,9 @@
       }
 
       if (windEl && data.wind && typeof data.wind.speed !== "undefined") {
-        // With units=imperial, speed is already returned in mph
-        windEl.innerHTML = `<span class="weather-label">Wind:</span><br>${Math.round(data.wind.speed)}&nbsp;mph`;
+        // OpenWeatherMap returns mph for imperial and m/s for metric (convert m/s -> km/h)
+        const speedVal = cfg.isMetric ? Math.round(data.wind.speed * 3.6) : Math.round(data.wind.speed);
+        windEl.innerHTML = `<span class="weather-label">Wind:</span><br>${speedVal}&nbsp;${cfg.windUnit}`;
       }
     } catch (error) {
       console.error("Error fetching weather data:", error);
@@ -71,15 +88,17 @@
     }
   }
 
-  // Initialize weather on DOM ready, then refresh every 60 seconds
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () {
-      fetchWeather();
-      setInterval(fetchWeather, 60000);
-    });
-  } else {
+  // Initialize weather on DOM ready, then refresh every 60 seconds and on settings change
+  function init() {
     fetchWeather();
     setInterval(fetchWeather, 60000);
+    window.addEventListener("webclock:settings-changed", fetchWeather);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
   }
 })();
 

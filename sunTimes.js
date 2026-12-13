@@ -7,20 +7,26 @@
  ********************************************************************************/
 
 (function () {
-  // Coordinates for Dedham, MA
-  const LATITUDE = 42.228205;
-  const LONGITUDE = -71.174505;
-  const SUN_API_URL = `https://api.sunrisesunset.io/json?lat=${LATITUDE}&lng=${LONGITUDE}&time_format=unix`;
+  // Default coordinates for Dedham, MA (overridden dynamically by WebClockSettings)
+  const DEFAULT_LAT = 42.228205;
+  const DEFAULT_LON = -71.174505;
+
+  function getConfig() {
+    const s = window.WebClockSettings ? window.WebClockSettings.get() : null;
+    return {
+      lat: s && Number.isFinite(s.latitude) ? s.latitude : DEFAULT_LAT,
+      lon: s && Number.isFinite(s.longitude) ? s.longitude : DEFAULT_LON,
+      use24h: s ? s.clockFormat === "24h" : false
+    };
+  }
 
   /********************************************************************************
-   * Converts a UNIX timestamp into a 12-hour "HH:MM" padded string
-   * @param {number} unixTimestamp - Sunrise or sunset timestamp in seconds
-   * @returns {string} Formatted 12-hour time (e.g., "06:45")
+   * Converts a UNIX timestamp into a 12-hour or 24-hour "HH:MM" padded string
    ********************************************************************************/
-  function formatUnixTo12Hr(unixTimestamp) {
+  function formatUnixTime(unixTimestamp, use24h) {
     if (!unixTimestamp) return "--:--";
     const date = new Date(unixTimestamp * 1000);
-    const hours = date.getHours() % 12 || 12;
+    const hours = use24h ? date.getHours() : (date.getHours() % 12 || 12);
     const hoursStr = String(hours).padStart(2, "0");
     const minutesStr = String(date.getMinutes()).padStart(2, "0");
     return `${hoursStr}:${minutesStr}`;
@@ -32,17 +38,19 @@
   async function fetchSunTimes() {
     const sunriseEl = document.getElementById("sunrise");
     const sunsetEl = document.getElementById("sunset");
+    const cfg = getConfig();
+    const apiUrl = `https://api.sunrisesunset.io/json?lat=${cfg.lat}&lng=${cfg.lon}&time_format=unix`;
 
     try {
-      const response = await fetch(SUN_API_URL);
+      const response = await fetch(apiUrl);
       if (!response.ok) {
         throw new Error(`Sun API returned status ${response.status}`);
       }
 
       const data = await response.json();
       if (data && data.results) {
-        if (sunriseEl) sunriseEl.textContent = formatUnixTo12Hr(data.results.sunrise);
-        if (sunsetEl) sunsetEl.textContent = formatUnixTo12Hr(data.results.sunset);
+        if (sunriseEl) sunriseEl.textContent = formatUnixTime(data.results.sunrise, cfg.use24h);
+        if (sunsetEl) sunsetEl.textContent = formatUnixTime(data.results.sunset, cfg.use24h);
       }
     } catch (error) {
       console.error("Error fetching sun times:", error);
@@ -51,15 +59,17 @@
     }
   }
 
-  // Initialize on DOM ready, then refresh hourly
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () {
-      fetchSunTimes();
-      setInterval(fetchSunTimes, 3600000);
-    });
-  } else {
+  // Initialize on DOM ready, then refresh hourly and on settings updates
+  function init() {
     fetchSunTimes();
     setInterval(fetchSunTimes, 3600000);
+    window.addEventListener("webclock:settings-changed", fetchSunTimes);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
   }
 })();
 
