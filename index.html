@@ -18,10 +18,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Baumans&family=Chivo+Mono:wght@100..900&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=3.8" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <link rel="stylesheet" href="styles.css?v=3.11" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
     <script type="text/javascript" src="themes.js?v=3.4" defer></script>
     <script type="text/javascript" src="themeStudio.js?v=3.4" defer></script>
     <script type="text/javascript" src="weather.js?v=3.3" defer></script>
+    <script type="text/javascript" src="weatherRadar.js?v=1.1" defer></script>
     <script type="text/javascript" src="clock.js?v=3.6" defer></script>
     <script type="text/javascript" src="sunTimes.js?v=3.3" defer></script>
     <script type="text/javascript" src="nextTrain.js?v=3.4" defer></script>
@@ -36,6 +39,17 @@
     <nav class="navbar" aria-label="Main Navigation">
       <button class="menu-toggle" id="mobile-menu" aria-label="Toggle navigation menu" aria-expanded="false" type="button">☰</button>
       <div class="nav-actions">
+        <button class="nav-radar-link" id="open-weather-radar-btn" type="button" title="Open live weather radar, forecast, and NWS alerts">
+          <svg class="nav-radar-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path>
+            <path d="M16.24 7.76a6 6 0 0 1 0 8.49"></path>
+            <path d="M7.76 16.24a6 6 0 0 1 0 -8.49"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            <path d="M4.93 19.07a10 10 0 0 1 0 -14.14"></path>
+          </svg>
+          <span>Weather Radar</span>
+          <span class="nav-radar-alert-dot" id="nav-radar-alert-dot" style="display: none;" aria-hidden="true"></span>
+        </button>
         <button class="nav-tidy-link" id="tidy-layout-btn" type="button" title="Snap and evenly space all open dashboard cards">＋ Tidy Layout</button>
         <button class="nav-todo-link" id="open-todo-btn" type="button">＋ Create To-Do</button>
         <button class="nav-stopwatch-link" id="open-stopwatch-btn" type="button">＋ Create Timer</button>
@@ -153,7 +167,7 @@
             </div>
           </div>
           <!-- Weather Widget -->
-          <div id="weather-widget">
+          <div id="weather-widget" class="weather-widget-interactive" role="button" tabindex="0" title="Click to open live weather radar, forecast &amp; alerts" aria-label="Current weather conditions. Click to open live weather radar, forecast, and alerts">
             <div id="weather-info">
               <div id="current-temp">Loading weather...</div>
               <div id="feels-like"></div>
@@ -161,6 +175,7 @@
               <div id="sky-condition"></div>
               <div id="wind-speed"></div>
             </div>
+            <div id="weather-alert-pill" class="weather-alert-pill" style="display: none;" aria-live="polite"></div>
           </div>
         </main>
       </div>
@@ -227,6 +242,149 @@
             <button type="submit" class="btn-submit" id="submit-timer-btn">Set Alarm</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         Weather Radar, Forecast & NWS Alerts Modal Overlay
+    ========================================================================= -->
+    <div id="weather-radar-modal-overlay" class="modal-overlay weather-radar-modal-overlay" aria-hidden="true">
+      <div class="modal-card weather-radar-modal-card" role="dialog" aria-modal="true" aria-labelledby="weather-radar-title">
+        <div class="modal-header weather-radar-header">
+          <div class="weather-radar-header-title">
+            <h2 id="weather-radar-title">Dedham, MA — Weather Radar &amp; Forecast</h2>
+            <div class="live-pulse-badge radar-live-badge" id="radar-live-badge" title="RainViewer live precipitation radar">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span class="live-text" id="radar-status-text">LIVE RADAR</span>
+            </div>
+          </div>
+          <div class="weather-radar-header-actions">
+            <button type="button" class="radar-icon-btn" id="radar-refresh-btn" aria-label="Refresh radar and forecast" title="Refresh radar, forecast &amp; alerts">↻</button>
+            <button type="button" class="modal-close-btn" id="close-weather-radar-modal" aria-label="Close weather radar modal">✕</button>
+          </div>
+        </div>
+
+        <!-- Active NWS Weather Alerts Banner -->
+        <div id="weather-alerts-banner" class="weather-alerts-banner" style="display: none;" role="region" aria-label="Active National Weather Service Alerts"></div>
+
+        <div class="weather-radar-body">
+          <!-- Left / Main Pane: Interactive Radar Map -->
+          <div class="radar-map-column">
+            <div class="radar-map-stage">
+              <div id="weather-radar-map" class="weather-radar-map" aria-label="Interactive precipitation radar map centered on Dedham, Massachusetts"></div>
+
+              <!-- Map Top-Right Basemap Switcher & Recenter -->
+              <div class="radar-map-overlay-controls">
+                <div class="radar-basemap-group" role="group" aria-label="Map style">
+                  <button type="button" class="radar-basemap-btn active" data-basemap="dark" title="Dark map">Dark</button>
+                  <button type="button" class="radar-basemap-btn" data-basemap="streets" title="Street map">Streets</button>
+                  <button type="button" class="radar-basemap-btn" data-basemap="satellite" title="Satellite imagery">Satellite</button>
+                </div>
+                <button type="button" class="radar-recenter-btn" id="radar-recenter-btn" title="Recenter map on Dedham, MA" aria-label="Recenter map on Dedham, MA">⌖ Dedham</button>
+              </div>
+
+              <!-- Map Bottom-Left Precipitation Legend -->
+              <div class="radar-legend" aria-label="Precipitation intensity legend">
+                <span class="radar-legend-label">Light</span>
+                <div class="radar-legend-bar" aria-hidden="true"></div>
+                <span class="radar-legend-label">Heavy</span>
+              </div>
+
+              <!-- Loading / Error State Overlay -->
+              <div id="radar-map-status" class="radar-map-status" style="display: none;">Loading radar frames...</div>
+            </div>
+
+            <!-- Playback Controls Bar -->
+            <div class="radar-controls-bar">
+              <div class="radar-playback-buttons">
+                <button type="button" class="radar-ctrl-btn" id="radar-step-back-btn" title="Previous frame" aria-label="Previous radar frame">⏮</button>
+                <button type="button" class="radar-ctrl-btn radar-play-btn" id="radar-play-btn" title="Play / Pause radar animation" aria-label="Play or pause radar animation">▶</button>
+                <button type="button" class="radar-ctrl-btn" id="radar-step-fwd-btn" title="Next frame" aria-label="Next radar frame">⏭</button>
+              </div>
+
+              <div class="radar-timeline-wrap">
+                <input type="range" id="radar-timeline-slider" class="radar-timeline-slider" min="0" max="0" value="0" aria-label="Radar timeline scrubber" />
+                <div class="radar-timestamp-row">
+                  <span id="radar-frame-badge" class="radar-frame-badge past">PAST</span>
+                  <span id="radar-frame-time" class="radar-frame-time">--:--</span>
+                </div>
+              </div>
+
+              <div class="radar-opacity-wrap" title="Adjust radar overlay opacity">
+                <label for="radar-opacity-slider" class="radar-opacity-label">Opacity</label>
+                <input type="range" id="radar-opacity-slider" class="radar-opacity-slider" min="20" max="100" value="75" aria-label="Radar layer opacity" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Right / Side Pane: Current Conditions, Hourly & 5-Day Forecast -->
+          <aside class="radar-forecast-column" aria-label="Detailed weather and forecast">
+            <!-- Current Conditions Summary -->
+            <section class="radar-panel-card radar-current-card">
+              <div class="radar-panel-header">
+                <h3>Current Conditions</h3>
+                <span class="radar-updated-label" id="forecast-updated-time">Updating...</span>
+              </div>
+              <div class="radar-current-hero">
+                <div class="radar-current-main">
+                  <span class="radar-current-icon" id="radar-current-icon" aria-hidden="true">☁️</span>
+                  <div>
+                    <div class="radar-current-temp" id="radar-current-temp">--°F</div>
+                    <div class="radar-current-desc" id="radar-current-desc">Loading...</div>
+                  </div>
+                </div>
+                <div class="radar-current-metrics">
+                  <div class="radar-metric">
+                    <span class="radar-metric-label">Feels Like</span>
+                    <span class="radar-metric-val" id="radar-metric-feels">--°F</span>
+                  </div>
+                  <div class="radar-metric">
+                    <span class="radar-metric-label">Humidity</span>
+                    <span class="radar-metric-val" id="radar-metric-humidity">--%</span>
+                  </div>
+                  <div class="radar-metric">
+                    <span class="radar-metric-label">Wind / Gusts</span>
+                    <span class="radar-metric-val" id="radar-metric-wind">-- mph</span>
+                  </div>
+                  <div class="radar-metric">
+                    <span class="radar-metric-label">Pressure</span>
+                    <span class="radar-metric-val" id="radar-metric-pressure">-- inHg</span>
+                  </div>
+                  <div class="radar-metric">
+                    <span class="radar-metric-label">UV Index</span>
+                    <span class="radar-metric-val" id="radar-metric-uv">--</span>
+                  </div>
+                  <div class="radar-metric">
+                    <span class="radar-metric-label">Precip</span>
+                    <span class="radar-metric-val" id="radar-metric-precip">-- in</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Next 12 Hours Forecast -->
+            <section class="radar-panel-card radar-hourly-card">
+              <div class="radar-panel-header">
+                <h3>Next 12 Hours</h3>
+                <span class="radar-panel-sub">Hourly Temp &amp; Precip %</span>
+              </div>
+              <div class="radar-hourly-strip" id="radar-hourly-strip">
+                <div class="radar-loading-placeholder">Loading hourly forecast...</div>
+              </div>
+            </section>
+
+            <!-- 5-Day Forecast -->
+            <section class="radar-panel-card radar-daily-card">
+              <div class="radar-panel-header">
+                <h3>5-Day Forecast</h3>
+                <span class="radar-panel-sub">Low / High</span>
+              </div>
+              <div class="radar-daily-list" id="radar-daily-list">
+                <div class="radar-loading-placeholder">Loading 5-day forecast...</div>
+              </div>
+            </section>
+          </aside>
+        </div>
       </div>
     </div>
 
