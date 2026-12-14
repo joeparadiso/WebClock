@@ -664,17 +664,36 @@
       });
 
       const tripsMap = new Map((sched.included || []).filter(x => x.type === "trip").map(t => [t.id, t]));
-      const upcoming = (sched.data || [])
-        .filter(item => {
-          const tStr = item.attributes?.departure_time;
-          if (!tStr || new Date(normalizeIsoTime(tStr)) <= now) return false;
-          const trip = tripsMap.get(item.relationships?.trip?.data?.id);
-          const tripRouteId = trip?.relationships?.route?.data?.id;
-          if (tripRouteId && tripRouteId !== ROUTE_ID) return false;
-          const headsign = (trip?.attributes?.headsign || "").toLowerCase().trim();
-          return ALLOWED_HEADSIGNS.some(h => headsign.includes(h));
-        })
-        .slice(0, 3);
+      const seenTripIds = new Set();
+      const seenTrainKeys = new Set();
+      const upcoming = [];
+      for (const item of sched.data || []) {
+        const tStr = item.attributes?.departure_time;
+        if (!tStr) continue;
+        const depDate = new Date(normalizeIsoTime(tStr));
+        if (depDate <= now) continue;
+
+        const tripId = item.relationships?.trip?.data?.id;
+        if (tripId && seenTripIds.has(tripId)) continue;
+
+        const trip = tripsMap.get(tripId);
+        const tripRouteId = trip?.relationships?.route?.data?.id;
+        if (tripRouteId && tripRouteId !== ROUTE_ID) continue;
+        const headsign = (trip?.attributes?.headsign || "").toLowerCase().trim();
+        if (!ALLOWED_HEADSIGNS.some(h => headsign.includes(h))) continue;
+
+        const dir = item.attributes?.direction_id ?? "";
+        const trainName = (trip?.attributes?.name || "").trim().toLowerCase();
+        const trainKey = trainName
+          ? `${dir}|${trainName}`
+          : `${dir}|${headsign}|${formatTime(depDate)}`;
+        if (seenTrainKeys.has(trainKey)) continue;
+
+        if (tripId) seenTripIds.add(tripId);
+        seenTrainKeys.add(trainKey);
+        upcoming.push(item);
+        if (upcoming.length >= 3) break;
+      }
 
       if (upcoming.length > 0) {
         const itemsHtml = upcoming.map(item => {
@@ -1034,6 +1053,7 @@
 
       const merged = [];
       const seenTripIds = new Set();
+      const seenTrainKeys = new Set();
 
       // 1. Process Real-Time Predictions first (active trains)
       for (const pred of predsResp.data || []) {
@@ -1044,6 +1064,8 @@
         if (timeDate < new Date(now.getTime() - 2 * 60 * 1000)) continue;
 
         const tripId = pred.relationships?.trip?.data?.id;
+        if (tripId && seenTripIds.has(tripId)) continue;
+
         const trip = tripsMap.get(tripId);
         const tripRouteId = trip?.relationships?.route?.data?.id;
         if (tripRouteId && !ALLOWED_ROUTES.has(tripRouteId)) continue;
@@ -1054,8 +1076,14 @@
         const vehicleId = pred.relationships?.vehicle?.data?.id;
         const vehicle = vehiclesMap.get(vehicleId);
         const trainNo = trip?.attributes?.name || vehicle?.attributes?.label || "Train";
+        const dirId = pred.attributes?.direction_id ?? "";
+        const trainKey = trainNo && trainNo !== "Train"
+          ? `${dirId}|${trainNo.trim().toLowerCase()}`
+          : `${dirId}|${headsign}|${formatTime(timeDate)}`;
+        if (seenTrainKeys.has(trainKey)) continue;
 
-        seenTripIds.add(tripId);
+        if (tripId) seenTripIds.add(tripId);
+        seenTrainKeys.add(trainKey);
         merged.push({
           tripId,
           time: timeDate,
@@ -1070,7 +1098,7 @@
       // 2. Process Scheduled departures (for upcoming trips not already in predictions)
       for (const sched of schedsResp.data || []) {
         const tripId = sched.relationships?.trip?.data?.id;
-        if (seenTripIds.has(tripId)) continue;
+        if (tripId && seenTripIds.has(tripId)) continue;
 
         const trip = tripsMap.get(tripId);
         const tripRouteId = trip?.relationships?.route?.data?.id;
@@ -1085,8 +1113,14 @@
         if (headsign && !ALLOWED_HEADSIGNS.some(h => headsign.includes(h))) continue;
 
         const trainNo = trip?.attributes?.name || "Train";
+        const dirId = sched.attributes?.direction_id ?? "";
+        const trainKey = trainNo && trainNo !== "Train"
+          ? `${dirId}|${trainNo.trim().toLowerCase()}`
+          : `${dirId}|${headsign}|${formatTime(timeDate)}`;
+        if (seenTrainKeys.has(trainKey)) continue;
 
-        seenTripIds.add(tripId);
+        if (tripId) seenTripIds.add(tripId);
+        seenTrainKeys.add(trainKey);
         merged.push({
           tripId,
           time: timeDate,
